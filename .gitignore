@@ -1,0 +1,30 @@
+# Documents (design PDFs kept out of the repo)
+*.pdf
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# MATLAB
+*.asv
+*.autosave
+*.mex*
+slprj/
+*.mlx~
+
+# Simulator output folders (default --output and README example)
+subaru_results/
+my_result/
+*_results/
+
+# OS / editor
+Thumbs.db
+Desktop.ini
+.DS_Store
+.vscode/
+.idea/
