@@ -3,7 +3,7 @@ from dataclasses import replace
 from pathlib import Path
 import csv,json,math,tempfile,unittest
 import numpy as np
-from subaru_transient_core import BurnInputs,BurnModel,simulate,export_burn,load_burn_case,_exit_state
+from subaru_transient_core import BurnInputs,BurnModel,simulate,export_burn,load_burn_case,_exit_state,report
 
 
 class TransientTests(unittest.TestCase):
@@ -129,16 +129,65 @@ class TransientTests(unittest.TestCase):
         self.assertEqual(len(figures['burn_history'].axes),6)
 
     def test_GUI_reads_time_and_pressure_values(self):
-        from subaru_transient_gui import BurnApp,GROUPS,MODE
+        from subaru_transient_gui import BurnApp,GROUPS,MODE,TANK
         class Value:
             def __init__(self,v):self.v=v
             def get(self):return self.v
         obj=BurnApp.__new__(BurnApp);b=BurnInputs()
         obj.vars={k:Value(str(getattr(b,k))) for items in GROUPS.values() for k,label in items}
-        obj.mode=Value(MODE['scheduled']);obj.cea_path=Value('');obj.eta_path=Value('')
+        obj.mode=Value(MODE['scheduled']);obj.tank_mode=Value(TANK['approx']);obj.cea_path=Value('');obj.eta_path=Value('')
         self.assertEqual(obj.read_form(),b)
+        obj.tank_mode=Value(TANK['thermo'])
+        self.assertEqual(obj.read_form().tank_model,'thermo')
         obj.vars['planned_time_s']=Value('.5')
         self.assertEqual(simulate(obj.read_form())['summary']['stop_reason'],'planned_end')
+
+
+
+class ThermoTankTests(unittest.TestCase):
+    """tank_model='thermo': initial oxidizer state from M01."""
+    def thermo(self,**values):
+        return replace(BurnInputs(),tank_model='thermo',**values)
+
+    def test_inventory_and_orifice_density_come_from_M01(self):
+        from n2o_tank_init import TankInitInputs,initialize_tank
+        b=self.thermo();model=BurnModel(b)
+        tank=initialize_tank(TankInitInputs(tank_volume_m3=b.tank_volume_cc*1e-6,initial_liquid_volume_fraction=.8,
+                                            initial_tank_pressure_pa=b.tank_initial_MPa*1e6,ambient_pressure_pa=b.ambient_MPa*1e6))
+        self.assertEqual(model.mox_total,tank.initial_liquid_mass_kg)
+        self.assertEqual(model.oxidizer_density,tank.liquid_density_kg_m3)
+        s=simulate(b);d=s['data']
+        # Orifice flow uses the M01 liquid density.
+        coeff=b.discharge_coefficient*math.pi*(b.orifice_mm/1000)**2/4*math.sqrt(2*tank.liquid_density_kg_m3*1e6)
+        np.testing.assert_allclose(d['oxidizer_flow_kg_s'],coeff*np.sqrt(d['tank_MPa']-d['chamber_MPa']),rtol=1e-12)
+        np.testing.assert_allclose(d['oxidizer_used_kg']+d['oxidizer_remaining_kg'],tank.initial_liquid_mass_kg,atol=1e-12)
+        self.assertEqual(s['summary']['tank_model'],'thermo')
+        self.assertAlmostEqual(s['summary']['tank_initial_state']['initial_tank_mass_kg'],tank.initial_tank_mass_kg)
+        self.assertIn('初期温度',report(s))
+
+    def test_approx_mode_is_unchanged(self):
+        s=simulate(BurnInputs())
+        self.assertEqual(s['summary']['tank_model'],'approx')
+        self.assertIsNone(s['summary']['tank_initial_state'])
+        self.assertAlmostEqual(BurnModel(BurnInputs()).mox_total,440e-6*852.2,places=15)
+
+    def test_unselected_model_inputs_are_not_required(self):
+        BurnModel(replace(BurnInputs(),tank_volume_cc=0,initial_liquid_volume_fraction=0))
+        BurnModel(self.thermo(oxidizer_load_cc=0,oxidizer_density_kg_m3=0))
+
+    def test_invalid_thermo_inputs(self):
+        for values in [dict(initial_liquid_volume_fraction=1.0),dict(initial_liquid_volume_fraction=0),
+                       dict(tank_volume_cc=0),dict(tank_initial_MPa=8.0,tank_final_MPa=2.6)]:
+            with self.subTest(values=values),self.assertRaises(ValueError):BurnModel(self.thermo(**values))
+        with self.assertRaises(ValueError):BurnModel(replace(BurnInputs(),tank_model='other'))
+
+    def test_thermo_case_round_trip_and_json_export(self):
+        s=simulate(self.thermo())
+        with tempfile.TemporaryDirectory() as temp:
+            out=export_burn(temp,s)
+            self.assertEqual(load_burn_case(out/'burn_case.json'),self.thermo())
+            summary=json.loads((out/'burn_summary.json').read_text(encoding='utf-8'))
+            self.assertEqual(summary['tank_initial_state']['property_source'][:8],'CoolProp')
 
 
 if __name__=='__main__':unittest.main()

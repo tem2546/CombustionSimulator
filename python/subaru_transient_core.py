@@ -1,5 +1,7 @@
 """Quasi-steady single-port burn history following SUBARU lectures 4 and 5.
 Tank pressure is a prescribed linear history, not a thermodynamic tank model.
+With tank_model='thermo' the initial oxidizer state comes from M01 (pure N2O
+vapor-liquid equilibrium, n2o_tank_init.py); the pressure history stays linear.
 """
 from dataclasses import dataclass, asdict, fields, replace
 from pathlib import Path
@@ -18,6 +20,9 @@ class BurnInputs:
     time_step_s: float = 0.01
     oxidizer_load_cc: float = 440.0
     oxidizer_density_kg_m3: float = 852.2
+    tank_model: str = 'approx'  # approx: load x fixed density; thermo: M01 saturated N2O
+    tank_volume_cc: float = 550.0                 # thermo only: tank internal volume V
+    initial_liquid_volume_fraction: float = 0.8   # thermo only: alpha_l
     orifice_mm: float = 3.0
     discharge_coefficient: float = 0.333
     fuel_density_kg_m3: float = 1190.0
@@ -47,9 +52,13 @@ class BurnInputs:
 
 def validate(b):
     zero_ok={'erosion_radial_mm_s','dead_volume_cc','nozzle_half_angle_deg','sliver_min_percent'}
+    if b.tank_model not in ('approx','thermo'):
+        raise ValueError('Unknown tank_model')
+    # Inputs of the tank model that is not selected are not required (design doc Fig. 1).
+    unused={'tank_volume_cc','initial_liquid_volume_fraction'} if b.tank_model=='approx' else {'oxidizer_load_cc','oxidizer_density_kg_m3'}
     for f in fields(b):
         v=getattr(b,f.name)
-        if isinstance(v,str): continue
+        if isinstance(v,str) or f.name in unused: continue
         if isinstance(v,bool) or not isinstance(v,(float,int,np.number)) or not math.isfinite(v):
             raise ValueError(f'{f.name}: finite numeric value required')
         if v<0 or (v==0 and f.name not in zero_ok):
@@ -85,7 +94,24 @@ class BurnModel:
     def __init__(self,b):
         validate(b)
         self.b=b
-        self.mox_total=b.oxidizer_load_cc*1e-6*b.oxidizer_density_kg_m3
+        self.tank=None
+        if b.tank_model=='thermo':
+            # M01: initial state from pure-N2O vapor-liquid equilibrium (imported only when selected).
+            from n2o_tank_init import TankInitInputs,TankInitializationError,initialize_tank
+            try:
+                self.tank=initialize_tank(TankInitInputs(
+                    tank_volume_m3=b.tank_volume_cc*1e-6,
+                    initial_liquid_volume_fraction=b.initial_liquid_volume_fraction,
+                    initial_tank_pressure_pa=b.tank_initial_MPa*1e6,
+                    ambient_pressure_pa=b.ambient_MPa*1e6))
+            except TankInitializationError as exc:
+                raise ValueError(f'M01 初期状態を確立できません: {exc}') from exc
+            # Only liquid leaves through the orifice; the run ends when it is gone (D08).
+            self.oxidizer_density=self.tank.liquid_density_kg_m3
+            self.mox_total=self.tank.initial_liquid_mass_kg
+        else:
+            self.oxidizer_density=b.oxidizer_density_kg_m3
+            self.mox_total=b.oxidizer_load_cc*1e-6*b.oxidizer_density_kg_m3
         self.mfuel_total=b.fuel_density_kg_m3*math.pi/4*((b.fuel_outer_mm/1000)**2-(b.port_initial_mm/1000)**2)*(b.fuel_length_mm/1000)
         self.eta_curve=None
         if b.eta_curve_csv:
@@ -139,7 +165,7 @@ class BurnModel:
             if strict and not a[0,0]-1e-10<=lstar<=a[-1,0]+1e-10:
                 raise ValueError(f'L*={lstar:.6g} m は効率CSVの範囲外です。外挿はしません')
             eta=float(np.interp(lstar,a[:,0],a[:,1]))
-        coeff=b.discharge_coefficient*math.pi*(b.orifice_mm/1000)**2/4*math.sqrt(2*b.oxidizer_density_kg_m3*1e6)
+        coeff=b.discharge_coefficient*math.pi*(b.orifice_mm/1000)**2/4*math.sqrt(2*self.oxidizer_density*1e6)
         def rates(pc):
             ox=coeff*math.sqrt(max(pt-pc,0))
             flux=ox/ap
@@ -277,6 +303,7 @@ def simulate(b=None):
     if not b.eta_curve_csv: messages.append('効率は一定の仮定値です。L*から効率を予測した結果ではありません。')
     if actual<duration-1e-6: messages.append('予定圧力履歴の終端より前に停止しています。最終行のPtは入力最終Ptと異なる場合があります。')
     if np.min(data['exit_MPa'])<b.ambient_MPa: messages.append('過膨張区間があります。剥離・内部衝撃波の詳細は計算していません。')
+    if model.tank is not None: messages.append('酸化剤の初期状態はM01（純N₂O気液平衡、'+model.tank.property_source+'）。充填量は初期液相質量、オリフィス密度は初期液密度で、燃焼中は一定です。タンク圧は指定線形履歴のままで、タンクの熱力学的変化（M02）は計算していません。')
     if b.duration_mode=='match_inventory' and not matched: messages.append('燃焼時間と充填量の整合が完了していません。停止理由を確認してください。')
     summary=dict(stop_reason=stop,planned_time_s=b.planned_time_s,pressure_history_duration_s=duration,
                  actual_burn_time_s=actual,duration_fit_iterations=iterations,duration_fit_matched=bool(matched),
@@ -295,6 +322,8 @@ def simulate(b=None):
                  max_pc_balance_error_MPa=float(np.max(np.abs(data['pc_balance_error_MPa']))),
                  efficiency_source='supplied_Lstar_eta_curve' if b.eta_curve_csv else 'constant_assumption',
                  thermo_source='supplied_CEA_grid' if b.cea_csv else 'constant_assumption',
+                 tank_model=b.tank_model,
+                 tank_initial_state=model.tank.to_dict() if model.tank is not None else None,
                  endpoint_convention='Last row is the firing-side limit; shutdown transients are not modeled.',
                  messages=messages)
     return dict(inputs=asdict(b),summary=summary,data=data,
@@ -310,6 +339,7 @@ def report(result):
            f"圧力履歴の設定時間：{s['pressure_history_duration_s']:.6f} s",
            f"酸化剤消費 / 残量：{s['oxidizer_used_kg']:.6f} / {s['oxidizer_remaining_kg']:.6f} kg",
            f"燃料消費量：{s['fuel_used_kg']:.6f} kg",
+           *_tank_lines(s.get('tank_initial_state')),
            f"力積 / 平均推力：{s['total_impulse_Ns']:.3f} N s / {s['average_thrust_N']:.3f} N",
            f"終了時タンク圧：{s['final_tank_MPa']:.6f} MPa",
            f"最終ポート径 / 残存率：{s['final_port_mm']:.4f} mm / {s['final_sliver_percent']:.3f} %",
@@ -321,6 +351,14 @@ def report(result):
     for key,label in [('impulse_target_met','力積'),('average_target_met','平均推力'),('pc_min_met','最低Pc'),('Lstar_min_met','最低L*'),('sliver_min_met','最小残存率')]:
         lines.append(f"  {label}：{'満たす' if s[key] else '満たさない'}")
     return '\n'.join(lines+['','仮定・注意：']+s['messages'])
+
+
+def _tank_lines(tank):
+    if not tank: return ['タンクモデル：近似（充填液量×密度）']
+    return ['タンクモデル：熱力学（M01 純N₂O気液平衡）',
+            f"  初期温度：{tank['initial_tank_temperature_k']:.3f} K ({tank['initial_tank_temperature_k']-273.15:.2f} °C)",
+            f"  初期液相 / 気相 / 総質量：{tank['initial_liquid_mass_kg']:.6f} / {tank['initial_vapor_mass_kg']:.6f} / {tank['initial_tank_mass_kg']:.6f} kg",
+            f"  初期液密度 / 気相密度：{tank['liquid_density_kg_m3']:.3f} / {tank['vapor_density_kg_m3']:.3f} kg/m³"]
 
 
 def load_burn_case(path):
