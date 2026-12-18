@@ -1,0 +1,73 @@
+{
+  "requirements": {
+    "total_impulse_Ns": 745.0,
+    "average_thrust_N": 245.0,
+    "burn_time_s": 3.0,
+    "required_thrust_N": 300.0,
+    "pc_min_MPa": 1.5,
+    "oxidizer_flow_kg_s": 0.14082249495125135,
+    "throat_min_mm": 12.5
+  },
+  "profile": {
+    "of_ratio": 3.5,
+    "cstar_m_s": 1640.0,
+    "eta_cstar": 0.8,
+    "gamma": 1.151,
+    "ambient_MPa": 0.1013,
+    "tank_MPa": 4.1,
+    "flow_reference_pc_MPa": 2.0,
+    "structural_pc_max_MPa": 5.0,
+    "pc_tank_ratio_max": 0.5,
+    "flow_model": "pressure",
+    "selection": "manual",
+    "manual_pc_MPa": 1.8
+  },
+  "point": {
+    "pc_MPa": 1.8,
+    "cf": 1.3986632384765758,
+    "available_ox_kg_s": 0.1473758439434279,
+    "oxidizer_kg_s": 0.1473758439434279,
+    "fuel_kg_s": 0.042107383983836545,
+    "propellant_kg_s": 0.1894832279272644,
+    "required_propellant_kg_s": 0.16348362514655118,
+    "required_ox_kg_s": 0.1271539306695398,
+    "diameter_flow_kg_s": 0.13094957945365232,
+    "throat_mm": 13.260842335104712,
+    "thrust_N": 347.71047147518254,
+    "flow_margin_kg_s": 0.020221913273888087,
+    "diameter_margin_mm": 0.7608423351047122,
+    "thrust_margin_N": 47.710471475182544
+  },
+  "status": "PASS",
+  "feasible_initial_state": true,
+  "boundary": false,
+  "feasible_intervals_MPa": [
+    [
+      1.5,
+      1.9559205860900573
+    ]
+  ],
+  "automatic_pc_MPa": 1.9559205860900573,
+  "pressure_interval_MPa": [
+    1.5,
+    2.05
+  ],
+  "performance": {
+    "impulse_from_average_Ns": 735.0,
+    "impulse_residual_Ns": 10.0,
+    "mean_from_impulse_N": 248.33333333333334,
+    "constant_initial_thrust_impulse_Ns": 1043.1314144255475,
+    "mean_impulse_achievement": "UNDETERMINED: no transient burn model"
+  },
+  "warnings": [
+    "I != Favg*tb: difference +10 N s (+1.342%)."
+  ],
+  "assumptions": [
+    "Initial-state algebraic model; no burn-time integration.",
+    "Constant O/F, c*, gamma and c* efficiency; CEA is not run.",
+    "Optimal expansion Pe=Pa at each pressure; the nozzle is not a fixed exit geometry.",
+    "Specified flow is a model/calibration value, not a measured result.",
+    "Pressure-flow scaling uses a single-phase sqrt(delta-P) approximation.",
+    "Pc/Ptank upper ratio is an editable example constraint, not a stability criterion."
+  ]
+}

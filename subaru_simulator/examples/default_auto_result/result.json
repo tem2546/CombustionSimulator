@@ -1,0 +1,74 @@
+{
+  "requirements": {
+    "total_impulse_Ns": 745.0,
+    "average_thrust_N": 245.0,
+    "burn_time_s": 3.0,
+    "required_thrust_N": 300.0,
+    "pc_min_MPa": 1.5,
+    "oxidizer_flow_kg_s": 0.14082249495125135,
+    "throat_min_mm": 12.5
+  },
+  "profile": {
+    "of_ratio": 3.5,
+    "cstar_m_s": 1640.0,
+    "eta_cstar": 0.8,
+    "gamma": 1.151,
+    "ambient_MPa": 0.1013,
+    "tank_MPa": 4.1,
+    "flow_reference_pc_MPa": 2.0,
+    "structural_pc_max_MPa": 5.0,
+    "pc_tank_ratio_max": 0.5,
+    "flow_model": "pressure",
+    "selection": "auto",
+    "manual_pc_MPa": 2.0
+  },
+  "point": {
+    "pc_MPa": 1.9559205860900573,
+    "cf": 1.4150950624565797,
+    "available_ox_kg_s": 0.14229276566290788,
+    "oxidizer_kg_s": 0.14229276566290788,
+    "fuel_kg_s": 0.040655075903687964,
+    "propellant_kg_s": 0.18294784156659583,
+    "required_propellant_kg_s": 0.16158528331546768,
+    "required_ox_kg_s": 0.1256774425786971,
+    "diameter_flow_kg_s": 0.14229276566290786,
+    "throat_mm": 12.5,
+    "thrust_N": 339.6618265218276,
+    "flow_margin_kg_s": 0.016615323084210792,
+    "diameter_margin_mm": 0.0,
+    "thrust_margin_N": 39.66182652182761
+  },
+  "status": "BOUNDARY",
+  "feasible_initial_state": true,
+  "boundary": true,
+  "feasible_intervals_MPa": [
+    [
+      1.5,
+      1.9559205860900573
+    ]
+  ],
+  "automatic_pc_MPa": 1.9559205860900573,
+  "pressure_interval_MPa": [
+    1.5,
+    2.05
+  ],
+  "performance": {
+    "impulse_from_average_Ns": 735.0,
+    "impulse_residual_Ns": 10.0,
+    "mean_from_impulse_N": 248.33333333333334,
+    "constant_initial_thrust_impulse_Ns": 1018.9854795654828,
+    "mean_impulse_achievement": "UNDETERMINED: no transient burn model"
+  },
+  "warnings": [
+    "I != Favg*tb: difference +10 N s (+1.342%).",
+    "At least one initial-state constraint has zero numerical margin; no design allowance is included."
+  ],
+  "assumptions": [
+    "Initial-state algebraic model; no burn-time integration.",
+    "Constant O/F, c*, gamma and c* efficiency; CEA is not run.",
+    "Optimal expansion Pe=Pa at each pressure; the nozzle is not a fixed exit geometry.",
+    "Specified flow is a model/calibration value, not a measured result.",
+    "Pressure-flow scaling uses a single-phase sqrt(delta-P) approximation.",
+    "Pc/Ptank upper ratio is an editable example constraint, not a stability criterion."
+  ]
+}

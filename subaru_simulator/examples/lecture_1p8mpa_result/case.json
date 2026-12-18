@@ -1,0 +1,25 @@
+{
+  "requirements": {
+    "total_impulse_Ns": 745.0,
+    "average_thrust_N": 245.0,
+    "burn_time_s": 3.0,
+    "required_thrust_N": 300.0,
+    "pc_min_MPa": 1.5,
+    "oxidizer_flow_kg_s": 0.14082249495125135,
+    "throat_min_mm": 12.5
+  },
+  "profile": {
+    "of_ratio": 3.5,
+    "cstar_m_s": 1640.0,
+    "eta_cstar": 0.8,
+    "gamma": 1.151,
+    "ambient_MPa": 0.1013,
+    "tank_MPa": 4.1,
+    "flow_reference_pc_MPa": 2.0,
+    "structural_pc_max_MPa": 5.0,
+    "pc_tank_ratio_max": 0.5,
+    "flow_model": "pressure",
+    "selection": "manual",
+    "manual_pc_MPa": 1.8
+  }
+}
