@@ -303,7 +303,7 @@ def simulate(b=None):
     if not b.eta_curve_csv: messages.append('効率は一定の仮定値です。L*から効率を予測した結果ではありません。')
     if actual<duration-1e-6: messages.append('予定圧力履歴の終端より前に停止しています。最終行のPtは入力最終Ptと異なる場合があります。')
     if np.min(data['exit_MPa'])<b.ambient_MPa: messages.append('過膨張区間があります。剥離・内部衝撃波の詳細は計算していません。')
-    if model.tank is not None: messages.append('酸化剤の初期状態はM01（純N₂O気液平衡、'+model.tank.property_source+'）。充填量は初期液相質量、オリフィス密度は初期液密度で、燃焼中は一定です。タンク圧は指定線形履歴のままで、タンクの熱力学的変化（M02）は計算していません。')
+    if model.tank is not None: messages.append('酸化剤の初期状態はM01（純N₂O気液平衡、'+model.tank.property_backend+'）。充填量は初期液相質量、オリフィス密度は初期液密度で、燃焼中は一定です。タンク圧は指定線形履歴のままで、タンクの熱力学的変化（M02）は計算していません。')
     if b.duration_mode=='match_inventory' and not matched: messages.append('燃焼時間と充填量の整合が完了していません。停止理由を確認してください。')
     summary=dict(stop_reason=stop,planned_time_s=b.planned_time_s,pressure_history_duration_s=duration,
                  actual_burn_time_s=actual,duration_fit_iterations=iterations,duration_fit_matched=bool(matched),
