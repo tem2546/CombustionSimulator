@@ -11,10 +11,10 @@ together with the M01-related parts of checks D01 and D02.
     U0    = m_l0 * u_l(T0) + m_g0 * u_g(T0)
 
 Internal units are SI and pressures are absolute. Output field names follow the
-code names in the design document. Saturated properties come from CoolProp through
-the plain function n2o_saturated_state(); both phases come from the same call and
-therefore share the same energy reference. initialize_tank() accepts a replacement
-function, because the document leaves the property method "to be confirmed".
+code names in the design document. Saturated properties come from a swappable
+backend (CoolProp by default) because the document leaves the property method and
+its valid range "to be confirmed"; both phases always use the same backend and
+therefore the same energy reference.
 """
 from __future__ import annotations
 
@@ -24,17 +24,11 @@ import math
 from dataclasses import asdict, dataclass
 from typing import Optional
 
-import CoolProp
-from CoolProp import CoolProp as CP
-
 #: Ambient pressure is a fixed environment constant (common setting) [Pa].
 AMBIENT_PRESSURE_PA = 101325.0
 
 #: Relative tolerance for the D02 mass/volume closure check (value to be confirmed).
 VOLUME_CLOSURE_RTOL = 1e-9
-
-# CoolProp fluid name for pure N2O.
-FLUID = "NitrousOxide"
 
 # D01 Error
 class TankInputError(ValueError):
@@ -57,35 +51,62 @@ class SaturatedState:
     vapor_density_kg_m3: float
     liquid_specific_internal_energy_j_kg: float
     vapor_specific_internal_energy_j_kg: float
-    property_source: str   # label stored in the results, e.g. "CoolProp 8.1.0 NitrousOxide"
 
-# Used in D01: the absolute pressure range where liquid and vapor N2O can coexist.
-def n2o_saturation_range_pa() -> tuple[float, float]:
-    """Open interval (triple-point, critical) of absolute pressures [Pa] where
-    liquid and vapor N2O can coexist. Used by D01."""
-    return CP.PropsSI("ptriple", FLUID), CP.PropsSI("pcrit", FLUID)
 
-# Used in M01: get n2o saturated properties at one absolute pressure [Pa].
-def n2o_saturated_state(pressure_pa: float) -> SaturatedState:
-    """T0 = T_sat(P), then rho_l, rho_g, u_l, u_g at T0, from CoolProp.
+# Property backend
+# ----------------
+# initialize_tank() takes saturated N2O properties from a "backend" object, so the
+# property source can be replaced (the design document leaves it "to be confirmed").
+# CoolPropN2O below is the default. Any replacement must provide:
+#
+#   name: str
+#       Label stored in the results (property_backend).
+#   pressure_range_pa() -> (low, high)
+#       Open interval of absolute pressures [Pa] where saturation is valid (D01).
+#   saturation_temperature_k(pressure_pa) -> float
+#       T_sat(P) [K].
+#   saturated_state(temperature_k) -> SaturatedState
+#       rho_l, rho_g, u_l, u_g at saturation temperature T. Both phases must use
+#       the same property model and energy reference.
 
-    A replacement passed to initialize_tank(saturated_state=...) must take an
-    absolute pressure [Pa] and return a SaturatedState, with both phases from the
-    same property model and energy reference.
-    """
-    t0 = CP.PropsSI("T", "P", pressure_pa, "Q", 0, FLUID)   # T0 = T_sat(P_t0)
+# Default property backend: saturated N2O properties from CoolProp.
+class CoolPropN2O:
+    """Saturated pure N2O from CoolProp (HEOS 'NitrousOxide')."""
+    fluid = "NitrousOxide"   # CoolProp fluid name for pure N2O.
 
-    def sat(key: str, quality: int) -> float:               # quality 0 = liquid, 1 = vapor
-        return CP.PropsSI(key, "T", t0, "Q", quality, FLUID)
+    def __init__(self) -> None:
+        try:
+            from CoolProp import CoolProp as cp
+        except ImportError as exc:  # pragma: no cover - depends on environment
+            raise TankInputError(
+                "CoolProp is required for M01 (pip install CoolProp)") from exc
+        self._cp = cp
+        import CoolProp
+        self.name = f"CoolProp {CoolProp.__version__} {self.fluid}"
 
-    return SaturatedState(
-        saturation_temperature_k=t0,
-        liquid_density_kg_m3=sat("D", 0),
-        vapor_density_kg_m3=sat("D", 1),
-        liquid_specific_internal_energy_j_kg=sat("U", 0),
-        vapor_specific_internal_energy_j_kg=sat("U", 1),
-        property_source=f"CoolProp {CoolProp.__version__} {FLUID}",
-    )
+    # Used in D01: the absolute pressure range where liquid and vapor N2O can coexist.
+    def pressure_range_pa(self) -> tuple[float, float]:
+        return (self._cp.PropsSI("ptriple", self.fluid),
+                self._cp.PropsSI("pcrit", self.fluid))
+
+    # Used in M01: T0 = T_sat(P_t0) at one absolute pressure [Pa].
+    def saturation_temperature_k(self, pressure_pa: float) -> float:
+        return self._cp.PropsSI("T", "P", pressure_pa, "Q", 0, self.fluid)
+
+    # Used in M01: get n2o saturated properties at one temperature [K].
+    def saturated_state(self, temperature_k: float) -> SaturatedState:
+        p = self._cp.PropsSI
+
+        def sat(key: str, quality: int) -> float:
+            return p(key, "T", temperature_k, "Q", quality, self.fluid)
+
+        return SaturatedState(
+            saturation_temperature_k=temperature_k,
+            liquid_density_kg_m3=sat("D", 0),
+            vapor_density_kg_m3=sat("D", 1),
+            liquid_specific_internal_energy_j_kg=sat("U", 0),
+            vapor_specific_internal_energy_j_kg=sat("U", 1),
+        )
 
 # D01, M01, D02: input and output data structures.
 @dataclass(frozen=True)
@@ -122,7 +143,7 @@ class TankInitialState:
     initial_vapor_mass_kg: float
     initial_tank_mass_kg: float
     initial_tank_internal_energy_j: float
-    property_source: str
+    property_backend: str
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -139,7 +160,7 @@ def absolute_pressure(gauge_pressure_pa: float, ambient_pressure_pa: float) -> f
     return gauge_pressure_pa + ambient_pressure_pa
 
 # D01 checks and returns the initial absolute tank pressure P_t0 [Pa].
-def check_inputs(inp: TankInitInputs) -> float:
+def check_inputs(inp: TankInitInputs, backend) -> float:
     """D01 checks relevant to M01. Returns the initial absolute tank pressure P_t0 [Pa]."""
     volume = _finite("tank_volume_m3", inp.tank_volume_m3)
     alpha = _finite("initial_liquid_volume_fraction", inp.initial_liquid_volume_fraction)
@@ -165,28 +186,29 @@ def check_inputs(inp: TankInitInputs) -> float:
     if not p_t0 > ambient:
         raise TankInputError(
             f"P_t0 = {p_t0:.6g} Pa must exceed ambient {ambient:.6g} Pa / 初期タンク絶対圧は外気圧より高い必要があります")
-    low, high = n2o_saturation_range_pa()
+    low, high = backend.pressure_range_pa()
     if not low < p_t0 < high:
         raise TankInputError(
-            f"P_t0 = {p_t0:.6g} Pa is outside the N2O saturation range ({low:.6g}, {high:.6g}) Pa"
-            f" / 初期圧力が飽和物性の有効域外です")
+            f"P_t0 = {p_t0:.6g} Pa is outside the saturation range ({low:.6g}, {high:.6g}) Pa of "
+            f"{backend.name} / 初期圧力が飽和物性の有効域外です")
     return p_t0
 
 # D01, M01, D02: run the checks and formulas, return the initial state.
 def initialize_tank(inp: TankInitInputs,
-                    saturated_state=n2o_saturated_state,
+                    backend=None,
                     volume_rtol: float = VOLUME_CLOSURE_RTOL) -> TankInitialState:
     """Run M01: D01 input checks, the six M01 formulas, then the D02 checks."""
-    p_t0 = check_inputs(inp)
+    backend = backend or CoolPropN2O()
+    p_t0 = check_inputs(inp, backend)
     alpha = float(inp.initial_liquid_volume_fraction)
     volume = float(inp.tank_volume_m3)
 
     try:
-        props = saturated_state(p_t0)
+        t_sat = backend.saturation_temperature_k(p_t0)          # T_sat(P_t0)
+        t0 = t_sat                                               # T0 = T_sat(P_t0)
+        props = backend.saturated_state(t0)
     except (ValueError, RuntimeError) as exc:
         raise TankInitializationError(f"Saturated property lookup failed / 物性取得に失敗しました: {exc}") from exc
-    t_sat = props.saturation_temperature_k                       # T_sat(P_t0)
-    t0 = t_sat                                                   # T0 = T_sat(P_t0)
 
     rho_l, rho_g = props.liquid_density_kg_m3, props.vapor_density_kg_m3
     u_l, u_g = props.liquid_specific_internal_energy_j_kg, props.vapor_specific_internal_energy_j_kg
@@ -228,7 +250,7 @@ def initialize_tank(inp: TankInitInputs,
         initial_vapor_mass_kg=m_g0,
         initial_tank_mass_kg=total_mass,
         initial_tank_internal_energy_j=energy,
-        property_source=props.property_source,
+        property_backend=backend.name,
     )
 
 

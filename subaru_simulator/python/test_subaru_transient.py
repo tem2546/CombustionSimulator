@@ -187,7 +187,7 @@ class ThermoTankTests(unittest.TestCase):
             out=export_burn(temp,s)
             self.assertEqual(load_burn_case(out/'burn_case.json'),self.thermo())
             summary=json.loads((out/'burn_summary.json').read_text(encoding='utf-8'))
-            self.assertEqual(summary['tank_initial_state']['property_source'][:8],'CoolProp')
+            self.assertEqual(summary['tank_initial_state']['property_backend'][:8],'CoolProp')
 
 
 if __name__=='__main__':unittest.main()

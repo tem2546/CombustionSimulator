@@ -6,16 +6,26 @@ import unittest
 from contextlib import redirect_stdout
 from dataclasses import replace
 
-from n2o_tank_init import (AMBIENT_PRESSURE_PA, SaturatedState, TankInitInputs,
-                           TankInitializationError, TankInputError, initialize_tank, main,
-                           n2o_saturation_range_pa)
+from n2o_tank_init import (AMBIENT_PRESSURE_PA, CoolPropN2O, SaturatedState, TankInitInputs,
+                           TankInitializationError, TankInputError, initialize_tank, main)
 
 
-def fake_state(rho_l=800.0, rho_g=100.0, u_l=2.0e5, u_g=3.5e5, t_sat=280.0):
-    """Return a fake saturated_state function with fixed, hand-checkable properties."""
-    def saturated_state(pressure_pa):
-        return SaturatedState(t_sat, rho_l, rho_g, u_l, u_g, "fake")
-    return saturated_state
+class FakeBackend:
+    """Fixed, hand-checkable saturated properties (independent of CoolProp)."""
+    name = "fake"
+
+    def __init__(self, rho_l=800.0, rho_g=100.0, u_l=2.0e5, u_g=3.5e5, t_sat=280.0):
+        self.values = (rho_l, rho_g, u_l, u_g, t_sat)
+
+    def pressure_range_pa(self):
+        return (1.0e5, 7.0e6)
+
+    def saturation_temperature_k(self, pressure_pa):
+        return self.values[4]
+
+    def saturated_state(self, temperature_k):
+        rho_l, rho_g, u_l, u_g, _ = self.values
+        return SaturatedState(temperature_k, rho_l, rho_g, u_l, u_g)
 
 
 BASE = TankInitInputs(tank_volume_m3=1.0e-3, initial_liquid_volume_fraction=0.8,
@@ -24,7 +34,7 @@ BASE = TankInitInputs(tank_volume_m3=1.0e-3, initial_liquid_volume_fraction=0.8,
 
 class FormulaTests(unittest.TestCase):
     def test_m01_formulas_with_fake_properties(self):
-        s = initialize_tank(BASE, fake_state())
+        s = initialize_tank(BASE, FakeBackend())
         self.assertEqual(s.initial_tank_temperature_k, 280.0)
         self.assertAlmostEqual(s.initial_liquid_mass_kg, 800.0 * 0.8 * 1e-3, places=12)   # 0.64 kg
         self.assertAlmostEqual(s.initial_vapor_mass_kg, 100.0 * 0.2 * 1e-3, places=12)    # 0.02 kg
@@ -34,13 +44,13 @@ class FormulaTests(unittest.TestCase):
         self.assertEqual(s.initial_tank_pressure_pa, 4.1e6)
 
     def test_gauge_pressure_is_converted_to_absolute(self):
-        s = initialize_tank(replace(BASE, initial_tank_pressure_pa=None, gauge_pressure_pa=4.0e6), fake_state())
+        s = initialize_tank(replace(BASE, initial_tank_pressure_pa=None, gauge_pressure_pa=4.0e6), FakeBackend())
         self.assertEqual(s.absolute_pressure_pa, 4.0e6 + AMBIENT_PRESSURE_PA)
         self.assertEqual(s.initial_tank_pressure_pa, s.absolute_pressure_pa)
         self.assertEqual(s.gauge_pressure_pa, 4.0e6)
 
     def test_result_uses_document_code_names(self):
-        d = initialize_tank(BASE, fake_state()).to_dict()
+        d = initialize_tank(BASE, FakeBackend()).to_dict()
         for key in ("gauge_pressure_pa", "ambient_pressure_pa", "absolute_pressure_pa",
                     "initial_tank_pressure_pa", "saturation_temperature_k", "initial_tank_temperature_k",
                     "initial_liquid_volume_fraction", "tank_volume_m3", "liquid_density_kg_m3",
@@ -53,7 +63,7 @@ class FormulaTests(unittest.TestCase):
 class D01InputTests(unittest.TestCase):
     def assert_input_error(self, inp):
         with self.assertRaises(TankInputError):
-            initialize_tank(inp, fake_state())
+            initialize_tank(inp, FakeBackend())
 
     def test_liquid_fraction_strictly_between_0_and_1(self):
         for alpha in (0.0, 1.0, -0.1, 1.1):
@@ -80,18 +90,16 @@ class D01InputTests(unittest.TestCase):
 
 class D02InitializationTests(unittest.TestCase):
     def test_unphysical_properties_rejected(self):
-        for state in (fake_state(rho_g=-1.0), fake_state(rho_l=50.0), fake_state(u_l=float("nan"))):
+        for backend in (FakeBackend(rho_g=-1.0), FakeBackend(rho_l=50.0), FakeBackend(u_l=float("nan"))):
             with self.assertRaises(TankInitializationError):
-                initialize_tank(BASE, state)
+                initialize_tank(BASE, backend)
 
     def test_property_lookup_failure_is_initialization_error(self):
-        def broken(pressure_pa):
-            raise ValueError("lookup failed")
+        class Broken(FakeBackend):
+            def saturated_state(self, temperature_k):
+                raise ValueError("lookup failed")
         with self.assertRaises(TankInitializationError):
-            initialize_tank(BASE, broken)
-
-    def test_default_property_source_is_recorded(self):
-        self.assertTrue(initialize_tank(BASE).property_source.startswith("CoolProp"))
+            initialize_tank(BASE, Broken())
 
 
 class CoolPropTests(unittest.TestCase):
@@ -129,7 +137,7 @@ class CoolPropTests(unittest.TestCase):
         self.assertGreater(hi.vapor_density_kg_m3, lo.vapor_density_kg_m3)
 
     def test_coolprop_saturation_range(self):
-        low, high = n2o_saturation_range_pa()
+        low, high = CoolPropN2O().pressure_range_pa()
         self.assertAlmostEqual(high, 7.2448e6, delta=1e3)
         self.assertLess(low, AMBIENT_PRESSURE_PA)
 
