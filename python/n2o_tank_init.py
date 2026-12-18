@@ -30,19 +30,19 @@ AMBIENT_PRESSURE_PA = 101325.0
 #: Relative tolerance for the D02 mass/volume closure check (value to be confirmed).
 VOLUME_CLOSURE_RTOL = 1e-9
 
-
+# D01 Error
 class TankInputError(ValueError):
     """
     D01: missing or invalid input / model setting. The run must not start.
     """
 
-
+# D02 Error
 class TankInitializationError(RuntimeError):
     """
     D02: the initial state could not be established. The run must not start.
     """
 
-
+# Saturated properties data structures
 @dataclass(frozen=True)
 class SaturatedState:
     """Saturated properties of both phases at one temperature (SI units)."""
@@ -69,10 +69,10 @@ class SaturatedState:
 #       rho_l, rho_g, u_l, u_g at saturation temperature T. Both phases must use
 #       the same property model and energy reference.
 
-
+# Default property backend: saturated N2O properties from CoolProp.
 class CoolPropN2O:
     """Saturated pure N2O from CoolProp (HEOS 'NitrousOxide')."""
-    fluid = "NitrousOxide"
+    fluid = "NitrousOxide"   # CoolProp fluid name for pure N2O.
 
     def __init__(self) -> None:
         try:
@@ -84,13 +84,16 @@ class CoolPropN2O:
         import CoolProp
         self.name = f"CoolProp {CoolProp.__version__} {self.fluid}"
 
+    # Used in D01: the absolute pressure range where liquid and vapor N2O can coexist.
     def pressure_range_pa(self) -> tuple[float, float]:
         return (self._cp.PropsSI("ptriple", self.fluid),
                 self._cp.PropsSI("pcrit", self.fluid))
 
+    # Used in M01: T0 = T_sat(P_t0) at one absolute pressure [Pa].
     def saturation_temperature_k(self, pressure_pa: float) -> float:
         return self._cp.PropsSI("T", "P", pressure_pa, "Q", 0, self.fluid)
 
+    # Used in M01: get n2o saturated properties at one temperature [K].
     def saturated_state(self, temperature_k: float) -> SaturatedState:
         p = self._cp.PropsSI
 
@@ -105,7 +108,7 @@ class CoolPropN2O:
             vapor_specific_internal_energy_j_kg=sat("U", 1),
         )
 
-
+# D01, M01, D02: input and output data structures.
 @dataclass(frozen=True)
 class TankInitInputs:
     """User inputs for M01. Give exactly one of the two pressures."""
@@ -115,7 +118,7 @@ class TankInitInputs:
     gauge_pressure_pa: Optional[float] = None          # gauge, converted with P_a
     ambient_pressure_pa: float = AMBIENT_PRESSURE_PA
 
-
+# D01, M01, D02: output data structure.
 @dataclass(frozen=True)
 class TankInitialState:
     """M01 results, named with the design document's code names."""
@@ -145,18 +148,18 @@ class TankInitialState:
     def to_dict(self) -> dict:
         return asdict(self)
 
-
+# used in D01: finite numbers, pressure conversion, and input validation.
 def _finite(name: str, value: float) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise TankInputError(f"{name}: a finite number is required / 有限の数値が必要です")
     return float(value)
 
-
+# Get absolute pressure
 def absolute_pressure(gauge_pressure_pa: float, ambient_pressure_pa: float) -> float:
     """P_abs = P_gauge + P_a."""
     return gauge_pressure_pa + ambient_pressure_pa
 
-
+# D01 checks and returns the initial absolute tank pressure P_t0 [Pa].
 def check_inputs(inp: TankInitInputs, backend) -> float:
     """D01 checks relevant to M01. Returns the initial absolute tank pressure P_t0 [Pa]."""
     volume = _finite("tank_volume_m3", inp.tank_volume_m3)
@@ -190,7 +193,7 @@ def check_inputs(inp: TankInitInputs, backend) -> float:
             f"{backend.name} / 初期圧力が飽和物性の有効域外です")
     return p_t0
 
-
+# D01, M01, D02: run the checks and formulas, return the initial state.
 def initialize_tank(inp: TankInitInputs,
                     backend=None,
                     volume_rtol: float = VOLUME_CLOSURE_RTOL) -> TankInitialState:
