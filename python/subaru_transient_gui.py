@@ -10,7 +10,8 @@ GROUPS={
  'タンク・時間':[
  ('tank_initial_MPa','初期タンク圧 [MPa abs]'),('tank_final_MPa','最終タンク圧 [MPa abs]'),
  ('planned_time_s','燃焼予定時間 [s]'),('time_step_s','時間刻み [s]'),
- ('oxidizer_load_cc','酸化剤充填液量 [cc]'),('oxidizer_density_kg_m3','酸化剤密度 [kg/m³]'),
+ ('oxidizer_load_cc','酸化剤充填液量 [cc]（近似）'),('oxidizer_density_kg_m3','酸化剤密度 [kg/m³]（近似）'),
+ ('tank_volume_cc','タンク内容積 [cc]（熱力学）'),('initial_liquid_volume_fraction','初期液相容積割合 [-]（熱力学）'),
  ('orifice_mm','オリフィス径 [mm]'),('discharge_coefficient','流量係数 Cd [-]')],
  '燃料':[
  ('fuel_density_kg_m3','燃料密度 [kg/m³]'),('fuel_length_mm','燃料軸長 [mm]'),
@@ -28,6 +29,7 @@ GROUPS={
  ('sliver_min_percent','最小燃料残存率 [%]')],
 }
 MODE={'scheduled':'予定時間を固定','match_inventory':'充填量と最終圧から時間を整合'}
+TANK={'approx':'タンク：近似（充填液量×密度）','thermo':'タンク：熱力学（M01 N₂O気液平衡）'}
 
 
 class BurnApp:
@@ -56,9 +58,11 @@ class BurnApp:
                 ttk.Entry(frame,textvariable=var,width=31).grid(row=2*row+1,column=0,sticky='ew',pady=(0,8))
             ttk.Label(frame,text='長さはmm、計算内部はSI。\naの単位は rdot[m/s]=a G^n に対応。\n酸化剤充填液量とタンク全容積は別です。',wraplength=310).grid(row=2*len(items),column=0,sticky='w',pady=10)
         self.mode=tk.StringVar(value=MODE[self.b.duration_mode])
+        self.tank_mode=tk.StringVar(value=TANK[self.b.tank_model])
         self.cea_path=tk.StringVar(value=self.b.cea_csv);self.eta_path=tk.StringVar(value=self.b.eta_curve_csv)
         controls=ttk.Frame(side,padding=5);controls.pack(fill='x')
         ttk.Combobox(controls,textvariable=self.mode,values=list(MODE.values()),state='readonly').pack(fill='x',pady=3)
+        ttk.Combobox(controls,textvariable=self.tank_mode,values=list(TANK.values()),state='readonly').pack(fill='x',pady=3)
         row=ttk.Frame(controls);row.pack(fill='x')
         ttk.Button(row,text='CEA CSVを選択',command=lambda:self.choose_csv('cea')).pack(side='left',expand=True,fill='x')
         ttk.Button(row,text='L*–効率CSVを選択',command=lambda:self.choose_csv('eta')).pack(side='left',expand=True,fill='x')
@@ -90,12 +94,14 @@ class BurnApp:
             tree.configure(yscrollcommand=ys.set,xscrollcommand=xs.set);ys.pack(side='right',fill='y');xs.pack(side='bottom',fill='x');tree.pack(fill='both',expand=True)
             self.tables[name]=tree
         ttk.Label(window,text='表は最大2000行の表示。出力CSVには全時刻を保存します。最終行は停止直前の燃焼側の値です。',padding=8).pack(fill='x')
-        for var in list(self.vars.values())+[self.mode,self.cea_path,self.eta_path]:var.trace_add('write',self.changed)
+        for var in list(self.vars.values())+[self.mode,self.tank_mode,self.cea_path,self.eta_path]:var.trace_add('write',self.changed)
         self.calculate()
 
     def read_form(self):
         values={key:float(var.get()) for key,var in self.vars.items()}
-        return BurnInputs(**values,duration_mode=next(k for k,v in MODE.items() if v==self.mode.get()),cea_csv=self.cea_path.get(),eta_curve_csv=self.eta_path.get())
+        return BurnInputs(**values,duration_mode=next(k for k,v in MODE.items() if v==self.mode.get()),
+                          tank_model=next(k for k,v in TANK.items() if v==self.tank_mode.get()),
+                          cea_csv=self.cea_path.get(),eta_curve_csv=self.eta_path.get())
 
     def changed(self,*_):
         if self.loading:return
@@ -107,7 +113,7 @@ class BurnApp:
         self.loading=True
         try:
             for key,var in self.vars.items():var.set(f'{getattr(b,key):.12g}')
-            self.mode.set(MODE[b.duration_mode]);self.cea_path.set(b.cea_csv);self.eta_path.set(b.eta_curve_csv)
+            self.mode.set(MODE[b.duration_mode]);self.tank_mode.set(TANK[b.tank_model]);self.cea_path.set(b.cea_csv);self.eta_path.set(b.eta_curve_csv)
         finally:self.loading=False
         self.changed()
 

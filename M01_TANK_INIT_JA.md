@@ -38,4 +38,4 @@ print(s.initial_tank_temperature_k, s.initial_tank_mass_kg)
 
 - 物性取得方法と有効域は資料上「要確定」。物性は `initialize_tank(..., backend=...)` で差し替え可能（必要なメソッドは `n2o_tank_init.py` の「Property backend」コメント参照）。両相とも同じ物性モデル・エネルギー基準（CoolPropの既定基準）を使用。
 - 内部エネルギーの絶対値は基準状態に依存するため、比較は差分（ΔU）で行うこと。
-- 既存の `subaru_transient_core.py` にはまだ接続していません（現状は充填液量×固定密度 `mox_total`）。
+- `subaru_transient_core.py` で `tank_model='thermo'` を選ぶとM01を使用します（酸化剤量 = m_l0、オリフィス密度 = ρ_l(T₀)）。詳細は `TRANSIENT_JA.md` の「タンクモデル」を参照。タンク圧の時間変化は線形履歴のままです。
