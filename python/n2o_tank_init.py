@@ -127,7 +127,7 @@ class TankInitialState:
     def to_dict(self) -> dict:
         return asdict(self)
 
-# D01 checks: finite numbers, pressure conversion, and input validation.
+# used in D01: finite numbers, pressure conversion, and input validation.
 def _finite(name: str, value: float) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise TankInputError(f"{name}: a finite number is required / 有限の数値が必要です")
@@ -138,7 +138,7 @@ def absolute_pressure(gauge_pressure_pa: float, ambient_pressure_pa: float) -> f
     """P_abs = P_gauge + P_a."""
     return gauge_pressure_pa + ambient_pressure_pa
 
-# D01 checks
+# D01 checks and returns the initial absolute tank pressure P_t0 [Pa].
 def check_inputs(inp: TankInitInputs) -> float:
     """D01 checks relevant to M01. Returns the initial absolute tank pressure P_t0 [Pa]."""
     volume = _finite("tank_volume_m3", inp.tank_volume_m3)
