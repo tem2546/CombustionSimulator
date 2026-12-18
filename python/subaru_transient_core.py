@@ -20,9 +20,9 @@ class BurnInputs:
     time_step_s: float = 0.01
     oxidizer_load_cc: float = 440.0
     oxidizer_density_kg_m3: float = 852.2
-    tank_model: str = 'approx'  # approx: load x fixed density; thermo: M01 saturated N2O
-    tank_volume_cc: float = 550.0                 # thermo only: tank internal volume V
-    initial_liquid_volume_fraction: float = 0.8   # thermo only: alpha_l
+    tank_model: str = 'approx'                      # approx: load x fixed density; thermo: M01 saturated N2O
+    tank_volume_cc: float = 550.0                   # thermo only: tank internal volume V
+    initial_liquid_volume_fraction: float = 0.8     # thermo only: alpha_l
     orifice_mm: float = 3.0
     discharge_coefficient: float = 0.333
     fuel_density_kg_m3: float = 1190.0
